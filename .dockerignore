@@ -1,0 +1,45 @@
+# Version control
+.git
+.gitignore
+
+# Dependencies and local build output
+node_modules
+.pnp
+.pnp.*
+.yarn
+.next
+out
+build
+coverage
+artifacts
+.playwright-mcp
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment and secret-bearing files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.ppk
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.npmrc
+.netrc
+.ssh
+.aws
+.docker
+
+# Local tooling and documentation
+.github
+.kilocode
+.vercel
+.vscode
+.idea
+opencode.json
+README.md
+LICENSE

@@ -69,6 +69,24 @@ Anyone who opens the link sees the same streams and layout.
 | `bun run build` | Build for production |
 | `bun start` | Start the production server |
 
+## Container
+
+Build the image from the existing lockfile:
+
+```bash
+docker build -t stream-multiview .
+```
+
+Run the container:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 stream-multiview
+```
+
+Open <http://localhost:3000>.
+
+For production exposure, use the deployment platform or a reverse proxy.
+
 ## License
 
 MIT — See [LICENSE](./LICENSE) for details.
