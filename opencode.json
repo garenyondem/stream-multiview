@@ -1,0 +1,63 @@
+{
+    "$schema": "https://opencode.ai/config.json",
+    "instructions": [
+        "AGENTS.md",
+        "DEPLOYMENT.md"
+    ],
+    "mcp": {
+        "playwright": {
+            "type": "local",
+            "command": [
+                "npx",
+                "-y",
+                "@playwright/mcp"
+            ],
+            "enabled": true,
+            "env": {
+                "BROWSER": "chromium"
+            }
+        },
+        "chrome-devtools": {
+            "type": "local",
+            "command": [
+                "npx",
+                "-y",
+                "chrome-devtools-mcp@latest",
+                "--autoConnect"
+            ],
+            "enabled": true
+        },
+        "sequential-thinking": {
+            "type": "local",
+            "command": [
+                "npx",
+                "-y",
+                "@modelcontextprotocol/server-sequential-thinking"
+            ],
+            "enabled": true
+        }
+    },
+    "permission": {
+        "webfetch": "allow",
+        "websearch": "allow",
+        "question": "allow",
+        "todowrite": "allow",
+        "skill": "allow",
+        "edit": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "read": "allow",
+        "bash": {
+            "bun *": "allow",
+            "git diff": "allow",
+            "git status": "allow",
+            "git log *": "allow",
+            "git add *": "ask",
+            "git commit *": "ask",
+            "git push *": "ask",
+            "docker *": "allow",
+            "rm *": "ask",
+            "*": "ask"
+        }
+    }
+}
