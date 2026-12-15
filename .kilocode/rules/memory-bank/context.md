@@ -33,6 +33,7 @@ A live stream monitoring application that allows users to watch up to 12 live st
 - [x] **NEW**: Fixed shareable URL restore - now properly restores colSizes and rowSizes from shared data
 - [x] **NEW**: Use URL-safe base64 encoding for shareable URLs to prevent corruption
 - [x] **NEW**: Made "→ Stage" button 25% more visible (62.5% opacity default)
+- [x] Added root AGENTS.md guidance for verified commands, app structure, and repository workflow
 
 ## Current Structure
 
@@ -69,7 +70,7 @@ A live stream monitoring application that allows users to watch up to 12 live st
 - **Refresh button** - reload all streams without changing layout or order
 - **Shareable URLs** - share exact layout with others via compressed URL
   - Encodes video IDs and separator positions
-  - Uses zlib compression + **base91 encoding** (~7.5% shorter than base64)
+  - Uses zlib compression + URL-safe Base64
   - Updates URL automatically when layout changes
   - Anyone with the link sees the exact same streams and layout
   - **60fps smooth performance** - uses direct DOM manipulation, no React re-renders during drag
@@ -143,3 +144,4 @@ The application is fully functional. Next steps depend on user requirements:
 | 2026-03-02 | Fixed shareable URL restore - now properly restores colSizes and rowSizes from shared data |
 | 2026-03-03 | Use URL-safe base64 encoding for shareable URLs to prevent corruption |
 | 2026-03-03 | Made "→ Stage" button 25% more visible (62.5% opacity default) |
+| 2026-12-15 | Added concise repository guidance and corrected the current share encoding description |

@@ -1,22 +1,20 @@
-## Optional Feature Guides
+# Repository Guidance
 
-When users request features beyond the base template, check for available recipes in `.kilocode/recipes/`.
+## Commands
 
-### Available Recipes
+- Use Bun with `bun.lock`; install dependencies with `bun install`.
+- Verify in this order: `bun run typecheck && bun run lint`.
+- Build with `bun run build`. No test script or test files are configured.
+- The sandbox starts the dev server; do not run `bun dev`.
 
-| Recipe       | File                                | When to Use                                           |
-| ------------ | ----------------------------------- | ----------------------------------------------------- |
-| Add Database | `.kilocode/recipes/add-database.md` | When user needs data persistence (users, posts, etc.) |
+## Structure
 
-### How to Use Recipes
+- This is one Next.js App Router app: `/` is `src/app/page.tsx`; `/viewer` is `src/app/viewer/page.tsx`.
+- `StreamProvider` in `src/app/layout.tsx` keeps state across client navigation, not full reloads. `/viewer?data=...` restores shared streams and layout.
+- `src/lib/share-utils.ts` owns YouTube ID extraction and share payloads. It uses pako deflate and URL-safe Base64.
 
-1. Read the recipe file when the user requests the feature
-2. Follow the step-by-step instructions
-3. Update the memory bank after implementing the feature
+## Project Workflow
 
-## Memory Bank Maintenance
-
-After completing the user's request, update the relevant memory bank files:
-
-- `.kilocode/rules/memory-bank/context.md` - Current state and recent changes
-- Other memory bank files as needed when architecture, tech stack, or project goals change
+- For persistence work, read `.kilocode/recipes/add-database.md`.
+- After significant changes, update `.kilocode/rules/memory-bank/context.md`; follow `.kilocode/rules/memory-bank-instructions.md`.
+- Do not auto-commit or push. The automatic commit-and-push instruction in `.kilocode/rules/development.md` needs explicit user approval.
