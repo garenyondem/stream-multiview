@@ -100,7 +100,7 @@ export function decodeStreamData(encoded: string): StreamData {
       compressed[i] = binary.charCodeAt(i);
     }
 
-    const decompressed = inflate(compressed, { to: "string" });
+    const decompressed = inflate(compressed, { toText: true });
     const parsed = JSON.parse(decompressed);
 
     // Ensure all fields have valid defaults

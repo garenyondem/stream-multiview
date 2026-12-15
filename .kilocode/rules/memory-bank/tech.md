@@ -4,18 +4,19 @@
 
 | Technology   | Version | Purpose                         |
 | ------------ | ------- | ------------------------------- |
-| Next.js      | 16.x    | React framework with App Router |
-| React        | 19.x    | UI library                      |
-| TypeScript   | 5.9.x   | Type-safe JavaScript            |
-| Tailwind CSS | 4.x     | Utility-first CSS               |
-| Bun          | Latest  | Package manager & runtime       |
+| Next.js      | 16.5.x  | React framework with App Router |
+| React        | 19.3.x  | UI library                      |
+| TypeScript   | 7.0.x   | Type-safe JavaScript            |
+| Tailwind CSS | 4.3.x   | Utility-first CSS               |
+| Bun          | 1.4.5   | Package manager & runtime       |
+| Node.js      | 26.15.0 | LTS application runtime         |
 
 ## Development Environment
 
 ### Prerequisites
 
-- Bun installed (`curl -fsSL https://bun.sh/install | bash`)
-- Node.js 20+ (for compatibility)
+- Bun 1.4.5 (`curl -fsSL https://bun.sh/install | bash`)
+- Node.js 26.15.0 LTS
 
 ### Commands
 
@@ -57,9 +58,10 @@ bun typecheck      # Run TypeScript type checking
 
 ```json
 {
-  "next": "^16.1.3", // Framework
-  "react": "^19.2.3", // UI library
-  "react-dom": "^19.2.3" // React DOM
+  "next": "^16.5.2", // Framework
+  "pako": "^3.0.3", // Share URL compression
+  "react": "^19.3.1", // UI library
+  "react-dom": "^19.3.1" // React DOM
 }
 ```
 
@@ -67,16 +69,20 @@ bun typecheck      # Run TypeScript type checking
 
 ```json
 {
-  "typescript": "^5.9.3",
-  "@types/node": "^24.10.2",
-  "@types/react": "^19.2.7",
-  "@types/react-dom": "^19.2.3",
-  "@tailwindcss/postcss": "^4.1.17",
-  "tailwindcss": "^4.1.17",
-  "eslint": "^9.39.1",
-  "eslint-config-next": "^16.0.0"
+  "@typescript/native": "npm:typescript@^7.0.2",
+  "typescript": "npm:@typescript/typescript6@^6.0.2",
+  "@types/node": "^26.6.12",
+  "@types/react": "^19.3.4",
+  "@types/react-dom": "^19.3.0",
+  "@tailwindcss/postcss": "^4.3.5",
+  "tailwindcss": "^4.3.5",
+  "eslint": "^10.17.0",
+  "eslint-config-next": "^16.5.2"
 }
 ```
+
+TypeScript 7 provides the `tsc` CLI. The TypeScript 6 alias provides the
+JavaScript compiler API used by `typescript-eslint`.
 
 ## File Structure
 

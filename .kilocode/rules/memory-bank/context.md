@@ -37,6 +37,10 @@ A live stream monitoring application that allows users to watch up to 12 live st
 - [x] Smooth resize preview: divider drags transform grid cells without resizing iframes until release
 - [x] Pointer Events support for mouse, pen, and touch on resize handles; final pointer position commits accurately
 - [x] Extracted pure resize geometry helpers to `src/lib/resize-utils.ts`
+- [x] Updated dependencies to Next.js 16.5.2, React 19.3.1, pako 3.0.3, ESLint 10.17.0, Tailwind CSS 4.3.5, and TypeScript 7.0.2 with a TypeScript 6 compatibility alias for ESLint tooling
+- [x] Migrated `decodeStreamData` to pako 3 `toText: true`; removed deprecated `@types/pako` stub
+- [x] Updated runtime pins to Node.js 26.15.0 LTS and Bun 1.4.5 in package.json, Dockerfile, and the release workflow
+- [x] Verified `bun audit` is clean after updates; share URL input/output/cardinality bounds remain a code-level security residual
 
 ## Current Structure
 
@@ -149,3 +153,4 @@ The application is fully functional. Next steps depend on user requirements:
 | 2026-03-03 | Made "→ Stage" button 25% more visible (62.5% opacity default) |
 | 2026-12-15 | Added concise repository guidance and corrected the current share encoding description |
 | 2026-12-15 | Smooth multi-iframe resizing via transform preview; pointer/touch handles; pure resize geometry helpers |
+| 2026-12-15 | Updated dependencies and runtime pins (Next 16.5.2, React 19.3.1, pako 3.0.3, ESLint 10.17.0, TypeScript 7.0.2 + TS6 tooling alias, Node 26.15.0 LTS, Bun 1.4.5); migrated pako text inflate; audit clean |
