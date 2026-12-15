@@ -6,12 +6,37 @@ import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { extractVideoId, decodeStreamData, encodeStreamData, StreamData } from "@/lib/share-utils";
 import {
   computeDraggedSizes,
+  computeKeyboardResizedSizes,
   getDividerPosition,
+  getDividerRange,
   getPreviewTransforms,
+  isValidSizeArray,
   DragInfo,
   LayoutType,
   RectLike,
 } from "@/lib/resize-utils";
+
+function finiteAriaValue(value: number): number | undefined {
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function syncHandleAria(handle: HTMLElement, position: number, range: { min: number; max: number }) {
+  const nowValue = finiteAriaValue(position);
+  const minValue = finiteAriaValue(range.min);
+  const maxValue = finiteAriaValue(range.max);
+  const nextNow = nowValue === undefined ? undefined : String(nowValue);
+  const nextMin = minValue === undefined ? undefined : String(minValue);
+  const nextMax = maxValue === undefined ? undefined : String(maxValue);
+  if (nextNow !== undefined && handle.getAttribute("aria-valuenow") !== nextNow) {
+    handle.setAttribute("aria-valuenow", nextNow);
+  }
+  if (nextMin !== undefined && handle.getAttribute("aria-valuemin") !== nextMin) {
+    handle.setAttribute("aria-valuemin", nextMin);
+  }
+  if (nextMax !== undefined && handle.getAttribute("aria-valuemax") !== nextMax) {
+    handle.setAttribute("aria-valuemax", nextMax);
+  }
+}
 
 // Parse shared data from URL on first render (avoids useSearchParams issues)
 // Always returns valid StreamData with defaults
@@ -37,10 +62,10 @@ export default function Viewer() {
   const sharedData = useMemo(() => parseSharedDataFromUrl(), []);
 
   const [colSizes, setColSizes] = useState<number[]>(() =>
-    sharedData.colSizes.length > 0 ? [...sharedData.colSizes] : []
+    isValidSizeArray(sharedData.colSizes) ? [...sharedData.colSizes] : []
   );
   const [rowSizes, setRowSizes] = useState<number[]>(() =>
-    sharedData.rowSizes.length > 0 ? [...sharedData.rowSizes] : []
+    isValidSizeArray(sharedData.rowSizes) ? [...sharedData.rowSizes] : []
   );
   const [layout, setLayout] = useState<LayoutType>(() =>
     sharedData.layout === "stage" ? "stage" : "grid"
@@ -75,8 +100,12 @@ export default function Viewer() {
       setStreamCount(restoredUrls.length);
       setLayout(sharedData.layout);
       setStageIndex(sharedData.stageIndex);
-      if (sharedData.colSizes.length > 0) setColSizes(sharedData.colSizes);
-      if (sharedData.rowSizes.length > 0) setRowSizes(sharedData.rowSizes);
+      if (isValidSizeArray(sharedData.colSizes) && sharedData.colSizes.length > 0) {
+        setColSizes([...sharedData.colSizes]);
+      }
+      if (isValidSizeArray(sharedData.rowSizes) && sharedData.rowSizes.length > 0) {
+        setRowSizes([...sharedData.rowSizes]);
+      }
     }
 
     hasRestored.current = true;
@@ -129,9 +158,8 @@ export default function Viewer() {
   // Always returns valid arrays with positive numbers
   const effectiveColSizes = useMemo(() => {
     const safeGridCols = Math.max(1, gridCols || 1);
-    const safeColSizes = Array.isArray(colSizes) ? colSizes : [];
-    const validSizes = safeColSizes.filter(s => typeof s === "number" && !isNaN(s) && s > 0);
-    
+    const validSizes = isValidSizeArray(colSizes) ? colSizes : [];
+
     if (validSizes.length >= safeGridCols) {
       return validSizes.slice(0, safeGridCols);
     }
@@ -140,9 +168,8 @@ export default function Viewer() {
 
   const effectiveRowSizes = useMemo(() => {
     const safeGridRows = Math.max(1, gridRows || 1);
-    const safeRowSizes = Array.isArray(rowSizes) ? rowSizes : [];
-    const validSizes = safeRowSizes.filter(s => typeof s === "number" && !isNaN(s) && s > 0);
-    
+    const validSizes = isValidSizeArray(rowSizes) ? rowSizes : [];
+
     if (layout === "stage") {
       // For stage layout: first row is stage (2x), bottom rows are equal
       const bottomRowCount = safeGridRows - 1;
@@ -151,7 +178,7 @@ export default function Viewer() {
       const stageSize = validSizes.length > 0 ? validSizes[0] : 2;
       return [stageSize, ...bottomSize].slice(0, safeGridRows);
     }
-    
+
     if (validSizes.length >= safeGridRows) {
       return validSizes.slice(0, safeGridRows);
     }
@@ -228,8 +255,8 @@ export default function Viewer() {
 
     const streamData: StreamData = {
       videoIds,
-      colSizes: colSizes.filter((s): s is number => typeof s === "number" && !isNaN(s) && s > 0),
-      rowSizes: rowSizes.filter((s): s is number => typeof s === "number" && !isNaN(s) && s > 0),
+      colSizes: isValidSizeArray(colSizes) ? [...colSizes] : [],
+      rowSizes: isValidSizeArray(rowSizes) ? [...rowSizes] : [],
       layout,
       stageIndex,
     };
@@ -297,6 +324,7 @@ export default function Viewer() {
       if (handle.style.transform !== nextTransform) {
         handle.style.transform = nextTransform;
       }
+      syncHandleAria(handle, targetLeft, getDividerRange(nextColSizes, i));
     }
 
     for (let i = 0; i < nextRowSizes.length - 1; i++) {
@@ -309,6 +337,7 @@ export default function Viewer() {
       if (handle.style.transform !== nextTransform) {
         handle.style.transform = nextTransform;
       }
+      syncHandleAria(handle, targetTop, getDividerRange(nextRowSizes, i));
     }
   }, []);
 
@@ -447,20 +476,9 @@ export default function Viewer() {
     e.stopPropagation();
 
     const sizes = type === "col" ? effectiveColSizes : effectiveRowSizes;
-    const total = sizes.reduce((a, b) => a + b, 0);
-    const step = 0.05 * total;
-    const delta = (e.key === "ArrowLeft" || e.key === "ArrowUp") ? -step : step;
-
-    const newSizes = [...sizes];
-    const minSize = 0.1 * total;
-    let newLeft = newSizes[index] + delta;
-    let newRight = newSizes[index + 1] - delta;
-
-    if (newLeft < minSize) { newLeft = minSize; newRight = (newSizes[index] + newSizes[index + 1]) - minSize; }
-    if (newRight < minSize) { newRight = minSize; newLeft = (newSizes[index] + newSizes[index + 1]) - minSize; }
-
-    newSizes[index] = newLeft;
-    newSizes[index + 1] = newRight;
+    const direction: -1 | 1 = (e.key === "ArrowLeft" || e.key === "ArrowUp") ? -1 : 1;
+    const newSizes = computeKeyboardResizedSizes(sizes, index, direction);
+    if (newSizes.every((size, i) => size === sizes[i])) return;
 
     if (type === "col") setColSizes(newSizes);
     else setRowSizes(newSizes);
@@ -632,8 +650,8 @@ export default function Viewer() {
   return (
     <main className="h-screen w-screen bg-black flex flex-col overflow-hidden">
       {/* Minimal Header */}
-      <header className="bg-neutral-900/90 border-b border-neutral-800 px-4 py-2 flex items-center justify-between shrink-0 z-10">
-        <div className="flex items-center gap-3">
+      <header className="bg-neutral-900/90 border-b border-neutral-800 px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 z-10">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-sm font-semibold text-white">Stream MultiView</h1>
           <span className="text-xs text-neutral-500">
             {activeCount} stream{activeCount !== 1 ? "s" : ""}
@@ -644,7 +662,7 @@ export default function Viewer() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           {/* Layout Selector */}
           <div className="relative">
             <button
@@ -659,7 +677,7 @@ export default function Viewer() {
               Layout
             </button>
             {showLayoutMenu && (
-              <div className="absolute right-0 top-full mt-2 w-48 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-50 p-2">
+              <div className="absolute left-0 top-full mt-2 w-48 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-50 p-2 md:left-auto md:right-0">
                 <button
                   onClick={() => switchLayout("grid")}
                   className={`w-full px-3 py-2 text-left text-xs rounded transition-colors flex items-center gap-2 ${
@@ -726,7 +744,7 @@ export default function Viewer() {
               Share
             </button>
             {showShareDialog && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-50 p-3">
+              <div className="fixed left-4 right-4 top-28 w-auto bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-50 p-3 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium text-white">Share this layout</span>
                   <button
@@ -795,6 +813,7 @@ export default function Viewer() {
           <div className="absolute inset-0 pointer-events-none z-20">
             {Array.from({ length: gridCols - 1 }, (_, i) => {
               const leftPercent = getDividerPosition(effectiveColSizes, i);
+              const colRange = getDividerRange(effectiveColSizes, i);
               
               // In stage mode, vertical dividers should only span the bottom grid area
               const isStageMode = layout === "stage";
@@ -821,9 +840,9 @@ export default function Viewer() {
                   tabIndex={0}
                   role="separator"
                   aria-orientation="vertical"
-                  aria-valuenow={Math.round(leftPercent)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
+                  aria-valuenow={finiteAriaValue(leftPercent)}
+                  aria-valuemin={finiteAriaValue(colRange.min)}
+                  aria-valuemax={finiteAriaValue(colRange.max)}
                   title="Drag to resize. Use arrow keys to adjust."
                 >
                   <div aria-hidden="true" className="divider-rail divider-rail--vertical" />
@@ -843,6 +862,7 @@ export default function Viewer() {
           <div className="absolute inset-0 pointer-events-none z-20">
             {Array.from({ length: gridRows - 1 }, (_, i) => {
               const topPercent = getDividerPosition(effectiveRowSizes, i);
+              const rowRange = getDividerRange(effectiveRowSizes, i);
               
               return (
                 <div
@@ -860,9 +880,9 @@ export default function Viewer() {
                   tabIndex={0}
                   role="separator"
                   aria-orientation="horizontal"
-                  aria-valuenow={Math.round(topPercent)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
+                  aria-valuenow={finiteAriaValue(topPercent)}
+                  aria-valuemin={finiteAriaValue(rowRange.min)}
+                  aria-valuemax={finiteAriaValue(rowRange.max)}
                   title="Drag to resize. Use arrow keys to adjust."
                 >
                   <div aria-hidden="true" className="divider-rail divider-rail--horizontal" />

@@ -1,4 +1,5 @@
 import { deflate, inflate } from "pako";
+import { isValidSizeArray } from "./resize-utils";
 
 export interface StreamData {
   videoIds: string[];
@@ -35,24 +36,18 @@ export function extractVideoId(url: string): string {
 export function encodeStreamData(data: StreamData): string {
   // Ensure all values have defaults - never undefined
   const safeVideoIds = Array.isArray(data.videoIds) ? data.videoIds : [];
-  const safeColSizes = Array.isArray(data.colSizes) ? data.colSizes : [];
-  const safeRowSizes = Array.isArray(data.rowSizes) ? data.rowSizes : [];
   const safeLayout = data.layout === "stage" ? "stage" : "grid";
   const safeStageIndex = typeof data.stageIndex === "number" && !isNaN(data.stageIndex)
     ? Math.max(0, data.stageIndex)
     : 0;
 
-  // Sanitize arrays to remove invalid values
+  // Reject invalid size arrays as a whole so divider indexes do not shift.
   const sanitized: StreamData = {
     videoIds: safeVideoIds.filter((id): id is string =>
       typeof id === "string" && id.length > 0
     ),
-    colSizes: safeColSizes.filter((s): s is number =>
-      typeof s === "number" && !isNaN(s) && s > 0
-    ),
-    rowSizes: safeRowSizes.filter((s): s is number =>
-      typeof s === "number" && !isNaN(s) && s > 0
-    ),
+    colSizes: isValidSizeArray(data.colSizes) ? [...data.colSizes] : [],
+    rowSizes: isValidSizeArray(data.rowSizes) ? [...data.rowSizes] : [],
     layout: safeLayout,
     stageIndex: safeStageIndex,
   };
@@ -108,12 +103,8 @@ export function decodeStreamData(encoded: string): StreamData {
       videoIds: Array.isArray(parsed.videoIds)
         ? parsed.videoIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0)
         : [],
-      colSizes: Array.isArray(parsed.colSizes)
-        ? parsed.colSizes.filter((s: unknown): s is number => typeof s === "number" && !isNaN(s) && s > 0)
-        : [],
-      rowSizes: Array.isArray(parsed.rowSizes)
-        ? parsed.rowSizes.filter((s: unknown): s is number => typeof s === "number" && !isNaN(s) && s > 0)
-        : [],
+      colSizes: isValidSizeArray(parsed.colSizes) ? [...parsed.colSizes] : [],
+      rowSizes: isValidSizeArray(parsed.rowSizes) ? [...parsed.rowSizes] : [],
       layout: parsed.layout === "stage" ? "stage" : "grid",
       stageIndex: typeof parsed.stageIndex === "number" && !isNaN(parsed.stageIndex)
         ? Math.max(0, parsed.stageIndex)
