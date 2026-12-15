@@ -33,3 +33,160 @@ body {
 iframe {
   display: block;
 }
+
+/* Resize dividers: neutral rail with a centered grab grip and cool active accent */
+:root {
+  --divider-rail-rest: rgb(82 82 82 / 0.4);
+  --divider-grip-rest: #d4d4d4;
+  --divider-grip-ink: #262626;
+  --divider-accent-soft: #7dd3fc;
+  --divider-accent: #38bdf8;
+  --divider-accent-ink: #082f49;
+  --divider-focus-gap: #0a0a0a;
+}
+
+.divider-handle:focus-visible {
+  outline: none;
+}
+
+.divider-rail {
+  position: absolute;
+  border-radius: 9999px;
+  background-color: var(--divider-rail-rest);
+  transition: background-color 150ms ease;
+}
+
+.divider-rail--vertical {
+  top: 1rem;
+  bottom: 1rem;
+  left: 50%;
+  width: 2px;
+  translate: -50% 0;
+}
+
+.divider-rail--horizontal {
+  left: 1rem;
+  right: 1rem;
+  top: 50%;
+  height: 2px;
+  translate: 0 -50%;
+}
+
+.divider-grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  border-radius: 9999px;
+  background-color: var(--divider-grip-rest);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.5),
+    0 2px 8px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    visibility 0s linear 150ms,
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    scale 150ms ease;
+}
+
+.divider-grip--vertical {
+  width: 0.5rem;
+  height: 1.75rem;
+  flex-direction: column;
+}
+
+.divider-grip--horizontal {
+  width: 1.75rem;
+  height: 0.5rem;
+  flex-direction: row;
+}
+
+.divider-grip-dot {
+  width: 0.1875rem;
+  height: 0.1875rem;
+  border-radius: 9999px;
+  background-color: var(--divider-grip-ink);
+  transition: background-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .divider-handle:hover .divider-rail {
+    background-color: color-mix(in oklab, var(--divider-accent-soft) 55%, transparent);
+  }
+
+  .divider-handle:hover .divider-grip {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+    background-color: var(--divider-accent-soft);
+    scale: 1.08;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.35),
+      0 0 0 4px color-mix(in oklab, var(--divider-accent-soft) 28%, transparent),
+      0 2px 10px rgb(0 0 0 / 0.5);
+  }
+
+  .divider-handle:hover .divider-grip-dot {
+    background-color: var(--divider-accent-ink);
+  }
+}
+
+.divider-handle:focus-visible .divider-rail {
+  background-color: color-mix(in oklab, var(--divider-accent-soft) 55%, transparent);
+}
+
+.divider-handle:focus-visible .divider-grip,
+.divider-handle:active .divider-grip,
+.divider-handle[data-dragging="true"] .divider-grip {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.divider-handle:focus-visible .divider-grip {
+  background-color: var(--divider-accent-soft);
+  scale: 1.08;
+  box-shadow:
+    0 0 0 2px var(--divider-focus-gap),
+    0 0 0 4px var(--divider-accent-soft);
+}
+
+.divider-handle:focus-visible .divider-grip-dot {
+  background-color: var(--divider-accent-ink);
+}
+
+.divider-handle:active .divider-rail,
+.divider-handle[data-dragging="true"] .divider-rail {
+  background-color: color-mix(in oklab, var(--divider-accent) 70%, transparent);
+}
+
+.divider-handle:active .divider-grip,
+.divider-handle[data-dragging="true"] .divider-grip {
+  background-color: var(--divider-accent);
+  scale: 1.14;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.35),
+    0 0 0 5px color-mix(in oklab, var(--divider-accent) 30%, transparent),
+    0 2px 10px rgb(0 0 0 / 0.5);
+}
+
+.divider-handle:active .divider-grip-dot,
+.divider-handle[data-dragging="true"] .divider-grip-dot {
+  background-color: var(--divider-accent-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .divider-rail,
+  .divider-grip,
+  .divider-grip-dot {
+    transition: none;
+  }
+}

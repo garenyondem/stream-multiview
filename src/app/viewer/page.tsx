@@ -4,8 +4,14 @@ import { useStreams } from "@/lib/stream-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { extractVideoId, decodeStreamData, encodeStreamData, StreamData } from "@/lib/share-utils";
-
-type LayoutType = "grid" | "stage";
+import {
+  computeDraggedSizes,
+  getDividerPosition,
+  getPreviewTransforms,
+  DragInfo,
+  LayoutType,
+  RectLike,
+} from "@/lib/resize-utils";
 
 // Parse shared data from URL on first render (avoids useSearchParams issues)
 // Always returns valid StreamData with defaults
@@ -26,7 +32,7 @@ export default function Viewer() {
   const iframeRefs = useRef<(HTMLIFrameElement | null)[]>([]);
   const hasRestored = useRef(false);
   const rafId = useRef<number | null>(null);
-  const pendingMouseEvent = useRef<MouseEvent | null>(null);
+  const pendingPointerEvent = useRef<{ clientX: number; clientY: number } | null>(null);
 
   const sharedData = useMemo(() => parseSharedDataFromUrl(), []);
 
@@ -153,15 +159,9 @@ export default function Viewer() {
   }, [rowSizes, gridRows, layout]);
 
   // Drag state - minimal React state, mostly refs for performance
-  const [isDragging, setIsDragging] = useState(false);
-  const dragInfo = useRef<{
-    type: "col" | "row";
-    index: number;
-    startSizes: number[];
-    currentSizes: number[];
-    gridRect: DOMRect;
-    startClientPos: number;
-  } | null>(null);
+  const [draggingHandle, setDraggingHandle] = useState<{ type: "col" | "row"; index: number } | null>(null);
+  const isDragging = draggingHandle !== null;
+  const dragInfo = useRef<DragInfo | null>(null);
 
   // Refs to DOM elements for direct manipulation
   const colHandleRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -243,98 +243,203 @@ export default function Viewer() {
     syncUrlToState();
   }, [mounted, syncUrlToState]);
 
-  // Calculate divider position as percentage
-  // sizes array is guaranteed to have valid positive numbers
-  const getDividerPosition = useCallback((sizes: number[], index: number): number => {
-    const safeSizes = Array.isArray(sizes) ? sizes : [1];
-    const safeIndex = Math.max(0, Math.min(index, safeSizes.length - 1));
-    
-    const cumulativeFraction = safeSizes.slice(0, safeIndex + 1).reduce((a, b) => a + (b || 1), 0);
-    const totalFraction = safeSizes.reduce((a, b) => a + (b || 1), 0);
-    
-    if (totalFraction <= 0) return 50;
-    return (cumulativeFraction / totalFraction) * 100;
-  }, []);
+  // Update divider positions directly via DOM during column or row drags
+  const applyHandlePositions = useCallback((nextColSizes: number[], nextRowSizes: number[], dragLayout: LayoutType) => {
+    const rowTotal = nextRowSizes.reduce((a, b) => a + b, 0);
+    const stageTopPercent = dragLayout === "stage" && rowTotal > 0
+      ? (nextRowSizes[0] / rowTotal) * 100
+      : 0;
 
-  // Update a divider's visual position directly via DOM
-  const updateDividerPosition = useCallback((type: "col" | "row", index: number, percent: number) => {
-    const refs = type === "col" ? colHandleRefs : rowHandleRefs;
-    const handle = refs.current[index];
-    if (handle) {
-      if (type === "col") {
-        handle.style.left = `${percent}%`;
-      } else {
-        handle.style.top = `${percent}%`;
+    for (let i = 0; i < nextColSizes.length - 1; i++) {
+      const handle = colHandleRefs.current[i];
+      if (!handle) continue;
+      handle.style.left = `${getDividerPosition(nextColSizes, i)}%`;
+      if (dragLayout === "stage") {
+        handle.style.top = `${stageTopPercent}%`;
+      }
+    }
+
+    for (let i = 0; i < nextRowSizes.length - 1; i++) {
+      const handle = rowHandleRefs.current[i];
+      if (handle) {
+        handle.style.top = `${getDividerPosition(nextRowSizes, i)}%`;
       }
     }
   }, []);
 
-  // Update all divider positions based on current sizes
-  const updateAllDividerPositions = useCallback(() => {
-    for (let i = 0; i < gridCols - 1; i++) {
-      const pos = getDividerPosition(effectiveColSizes, i);
-      updateDividerPosition("col", i, pos);
-    }
-    for (let i = 0; i < gridRows - 1; i++) {
-      const pos = getDividerPosition(effectiveRowSizes, i);
-      updateDividerPosition("row", i, pos);
-    }
-  }, [gridCols, gridRows, effectiveColSizes, effectiveRowSizes, getDividerPosition, updateDividerPosition]);
+  // Move handles with transforms during drag so no layout is needed per frame
+  const applyHandlePreview = useCallback((
+    info: DragInfo,
+    nextColSizes: number[],
+    nextRowSizes: number[]
+  ) => {
+    const { gridRect, baseColSizes, baseRowSizes, layout: dragLayout } = info;
+    const baseRowTotal = baseRowSizes.reduce((a, b) => a + b, 0);
+    const nextRowTotal = nextRowSizes.reduce((a, b) => a + b, 0);
+    const baseStageTop = dragLayout === "stage" && baseRowTotal > 0
+      ? (baseRowSizes[0] / baseRowTotal) * 100
+      : 0;
+    const nextStageTop = dragLayout === "stage" && nextRowTotal > 0
+      ? (nextRowSizes[0] / nextRowTotal) * 100
+      : 0;
+    const stageDy = ((nextStageTop - baseStageTop) / 100) * gridRect.height;
 
-  // Update grid styles directly on DOM for smooth resizing
-  const updateGridStyles = useCallback((sizes: number[], type: "col" | "row") => {
-    if (!gridRef.current) return;
-    const template = sizes.map(s => `${s}fr`).join(" ");
-    if (type === "col") {
-      gridRef.current.style.gridTemplateColumns = template;
-    } else {
-      gridRef.current.style.gridTemplateRows = template;
+    for (let i = 0; i < nextColSizes.length - 1; i++) {
+      const handle = colHandleRefs.current[i];
+      if (!handle) continue;
+      const targetLeft = getDividerPosition(nextColSizes, i);
+      const baseLeft = getDividerPosition(baseColSizes, i);
+      const dx = ((targetLeft - baseLeft) / 100) * gridRect.width;
+      const dy = dragLayout === "stage" ? stageDy : 0;
+      const nextTransform = Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01
+        ? ""
+        : `translate3d(${dx}px, ${dy}px, 0)`;
+      if (handle.style.transform !== nextTransform) {
+        handle.style.transform = nextTransform;
+      }
+    }
+
+    for (let i = 0; i < nextRowSizes.length - 1; i++) {
+      const handle = rowHandleRefs.current[i];
+      if (!handle) continue;
+      const targetTop = getDividerPosition(nextRowSizes, i);
+      const baseTop = getDividerPosition(baseRowSizes, i);
+      const dy = ((targetTop - baseTop) / 100) * gridRect.height;
+      const nextTransform = Math.abs(dy) < 0.01 ? "" : `translate3d(0px, ${dy}px, 0)`;
+      if (handle.style.transform !== nextTransform) {
+        handle.style.transform = nextTransform;
+      }
     }
   }, []);
 
-  // Handle resize start
-  const handleResizeStart = useCallback((type: "col" | "row", index: number, e: React.MouseEvent | React.KeyboardEvent) => {
-    if ("preventDefault" in e) e.preventDefault();
+  // Preview new track sizes using transforms so iframe layout sizes stay fixed
+  const applyPreview = useCallback((info: DragInfo, clientX: number, clientY: number) => {
+    const {
+      type,
+      index,
+      startSizes,
+      gridRect,
+      baseColSizes,
+      baseRowSizes,
+      colGap,
+      rowGap,
+      layout: dragLayout,
+      cellRects,
+      cells,
+    } = info;
+
+    const newSizes = computeDraggedSizes(
+      startSizes,
+      index,
+      type === "col" ? clientX : clientY,
+      type === "col" ? gridRect.left : gridRect.top,
+      type === "col" ? gridRect.width : gridRect.height
+    );
+
+    info.currentSizes = newSizes;
+    info.lastX = clientX;
+    info.lastY = clientY;
+
+    const nextColSizes = type === "col" ? newSizes : baseColSizes;
+    const nextRowSizes = type === "row" ? newSizes : baseRowSizes;
+
+    const transforms = getPreviewTransforms(
+      cellRects,
+      gridRect.width,
+      gridRect.height,
+      nextColSizes,
+      nextRowSizes,
+      colGap,
+      rowGap,
+      dragLayout
+    );
+
+    for (let i = 0; i < cells.length; i++) {
+      const nextTransform = transforms[i] || "";
+      if (cells[i].style.transform !== nextTransform) {
+        cells[i].style.transform = nextTransform;
+      }
+    }
+
+    applyHandlePreview(info, nextColSizes, nextRowSizes);
+  }, [applyHandlePreview]);
+
+  // Pointer move handler - uses RAF for smooth updates
+  const processPointerMove = useCallback(() => {
+    rafId.current = null;
+    const pending = pendingPointerEvent.current;
+    pendingPointerEvent.current = null;
+    if (!pending || !dragInfo.current) return;
+    applyPreview(dragInfo.current, pending.clientX, pending.clientY);
+  }, [applyPreview]);
+
+  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const info = dragInfo.current;
+    if (!info || e.pointerId !== info.pointerId) return;
+    pendingPointerEvent.current = { clientX: e.clientX, clientY: e.clientY };
+    if (rafId.current === null) {
+      rafId.current = requestAnimationFrame(processPointerMove);
+    }
+  }, [processPointerMove]);
+
+  // Handle resize start (mouse, pen, and touch via Pointer Events)
+  const handleResizeStart = useCallback((type: "col" | "row", index: number, e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragInfo.current) return;
+    if (!e.isPrimary) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
     e.stopPropagation();
     if (!gridRef.current) return;
 
-    const rect = gridRef.current.getBoundingClientRect();
+    const gridEl = gridRef.current;
+    const rect = gridEl.getBoundingClientRect();
     const sizes = type === "col" ? effectiveColSizes : effectiveRowSizes;
+    const computedStyle = window.getComputedStyle(gridEl);
+    const colGap = parseFloat(computedStyle.columnGap) || 0;
+    const rowGap = parseFloat(computedStyle.rowGap) || 0;
+    const cells = Array.from(gridEl.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement
+    );
+    const cellRects: RectLike[] = cells.map((cell) => {
+      const cellRect = cell.getBoundingClientRect();
+      return {
+        left: cellRect.left - rect.left,
+        top: cellRect.top - rect.top,
+        width: cellRect.width,
+        height: cellRect.height,
+      };
+    });
 
-    const isKeyboardEvent = "key" in e;
-    let syntheticClientPos: number;
-
-    if (isKeyboardEvent) {
-      const cumulative = sizes.slice(0, index + 1).reduce((a, b) => a + b, 0);
-      const total = sizes.reduce((a, b) => a + b, 0);
-      const percent = (cumulative / total) * 100;
-      const totalPixels = type === "col" ? rect.width : rect.height;
-      syntheticClientPos = (type === "col" ? rect.left : rect.top) + (percent / 100) * totalPixels;
-    } else {
-      syntheticClientPos = type === "col" ? (e as React.MouseEvent).clientX : (e as React.MouseEvent).clientY;
+    for (const cell of cells) {
+      cell.style.transformOrigin = "top left";
     }
 
     dragInfo.current = {
       type,
       index,
+      pointerId: e.pointerId,
       startSizes: [...sizes],
       currentSizes: [...sizes],
+      baseColSizes: [...effectiveColSizes],
+      baseRowSizes: [...effectiveRowSizes],
       gridRect: rect,
-      startClientPos: syntheticClientPos,
+      colGap,
+      rowGap,
+      layout,
+      cellRects,
+      cells,
+      lastX: e.clientX,
+      lastY: e.clientY,
     };
 
-    setIsDragging(true);
-
-    const refs = type === "col" ? colHandleRefs : rowHandleRefs;
-    const handle = refs.current[index];
-    if (handle) {
-      const line = handle.querySelector(".divider-line") as HTMLElement;
-      if (line) {
-        line.classList.add("bg-red-500");
-        line.classList.remove("bg-neutral-600/40", "group-hover:bg-red-500/70");
-      }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is optional; dragging still works inside the handle.
     }
-  }, [effectiveColSizes, effectiveRowSizes]);
+
+    setDraggingHandle({ type, index });
+  }, [effectiveColSizes, effectiveRowSizes, layout]);
 
   const handleResizeKeyDown = useCallback((type: "col" | "row", index: number, e: React.KeyboardEvent) => {
     if (!(e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")) return;
@@ -362,87 +467,68 @@ export default function Viewer() {
   }, [effectiveColSizes, effectiveRowSizes, setColSizes, setRowSizes]);
 
 
-  // Mouse move handler - uses RAF for smooth 60fps updates
-  const processMouseMove = useCallback(() => {
-    rafId.current = null;
-    const e = pendingMouseEvent.current;
-    if (!e || !dragInfo.current || !gridRef.current) return;
-    
-    const { type, index, startSizes, gridRect } = dragInfo.current;
-    const clientPos = type === "col" ? e.clientX : e.clientY;
-    const totalSize = type === "col" ? gridRect.width : gridRect.height;
-    
-    // Calculate position as percentage of total grid size
-    const relativePos = clientPos - (type === "col" ? gridRect.left : gridRect.top);
-    const percentPos = Math.max(0, Math.min(100, (relativePos / totalSize) * 100));
-    
-    // Calculate cumulative percentage up to this divider
-    const sizesBefore = startSizes.slice(0, index);
-    const totalBeforeFrac = sizesBefore.reduce((a, b) => a + b, 0);
-    const totalFraction = startSizes.reduce((a, b) => a + b, 0);
-    const percentBefore = (totalBeforeFrac / totalFraction) * 100;
-    
-    // Calculate size for current and next cells based on divider position
-    const sizesAfter = startSizes.slice(index + 2);
-    const totalAfterFrac = sizesAfter.reduce((a, b) => a + b, 0);
-    const percentAfter = (totalAfterFrac / totalFraction) * 100;
-    
-    // Available space for these two cells
-    const availablePercent = 100 - percentBefore - percentAfter;
-    
-    // Calculate new sizes proportional to the divider position
-    const currentPercent = percentPos - percentBefore;
-    const nextPercent = availablePercent - currentPercent;
-    
-    // Convert back to fractions
-    const newCurrent = (currentPercent / availablePercent) * (startSizes[index] + startSizes[index + 1]);
-    const newNext = (nextPercent / availablePercent) * (startSizes[index] + startSizes[index + 1]);
-    
-    // Apply minimum constraint (10% each)
-    const minFraction = 0.1 * totalFraction;
-    let finalCurrent = newCurrent;
-    let finalNext = newNext;
-    
-    if (finalCurrent < minFraction) {
-      finalCurrent = minFraction;
-      finalNext = (startSizes[index] + startSizes[index + 1]) - minFraction;
-    }
-    if (finalNext < minFraction) {
-      finalNext = minFraction;
-      finalCurrent = (startSizes[index] + startSizes[index + 1]) - minFraction;
-    }
+  const finishDrag = useCallback((clientX?: number, clientY?: number) => {
+    const info = dragInfo.current;
+    if (!info) return;
+    dragInfo.current = null;
 
-    const newSizes = [...startSizes];
-    newSizes[index] = finalCurrent;
-    newSizes[index + 1] = finalNext;
-
-    // Apply immediately to DOM
-    updateGridStyles(newSizes, type);
-
-    // Update divider visual position to follow mouse exactly
-    updateDividerPosition(type, index, percentPos);
-    
-    // Store current sizes for next frame
-    dragInfo.current.currentSizes = newSizes;
-  }, [updateGridStyles, updateDividerPosition]);
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    pendingMouseEvent.current = e;
-    if (!rafId.current) {
-      rafId.current = requestAnimationFrame(processMouseMove);
-    }
-  }, [processMouseMove]);
-
-  const handleMouseUp = useCallback(() => {
-    if (rafId.current) {
+    if (rafId.current !== null) {
       cancelAnimationFrame(rafId.current);
       rafId.current = null;
     }
-    pendingMouseEvent.current = null;
 
-    if (!dragInfo.current) return;
+    const pending = pendingPointerEvent.current;
+    pendingPointerEvent.current = null;
 
-    const { type, index, currentSizes } = dragInfo.current;
+    if (typeof clientX === "number" && typeof clientY === "number") {
+      if (clientX !== info.lastX || clientY !== info.lastY) {
+        applyPreview(info, clientX, clientY);
+      }
+    } else if (pending && (pending.clientX !== info.lastX || pending.clientY !== info.lastY)) {
+      applyPreview(info, pending.clientX, pending.clientY);
+    }
+
+    const {
+      type,
+      index,
+      currentSizes,
+      baseColSizes,
+      baseRowSizes,
+      pointerId,
+      layout: dragLayout,
+    } = info;
+    const nextColSizes = type === "col" ? currentSizes : baseColSizes;
+    const nextRowSizes = type === "row" ? currentSizes : baseRowSizes;
+
+    // Commit final track sizes to the DOM before the React render.
+    const gridEl = gridRef.current;
+    if (gridEl) {
+      gridEl.style.gridTemplateColumns = nextColSizes.map(s => `${s}fr`).join(" ");
+      gridEl.style.gridTemplateRows = nextRowSizes.map(s => `${s}fr`).join(" ");
+      for (const cell of Array.from(gridEl.children)) {
+        if (cell instanceof HTMLElement) {
+          cell.style.transform = "";
+          cell.style.transformOrigin = "";
+        }
+      }
+    }
+
+    for (const handle of [...colHandleRefs.current, ...rowHandleRefs.current]) {
+      if (handle) handle.style.transform = "";
+    }
+    applyHandlePositions(nextColSizes, nextRowSizes, dragLayout);
+
+    const refs = type === "col" ? colHandleRefs : rowHandleRefs;
+    const handle = refs.current[index];
+    if (handle) {
+      try {
+        if (handle.hasPointerCapture(pointerId)) {
+          handle.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore if the browser already released the pointer.
+      }
+    }
 
     if (type === "col") {
       setColSizes([...currentSizes]);
@@ -450,37 +536,26 @@ export default function Viewer() {
       setRowSizes([...currentSizes]);
     }
 
-    const refs = type === "col" ? colHandleRefs : rowHandleRefs;
-    const handle = refs.current[index];
-    if (handle) {
-      const line = handle.querySelector(".divider-line") as HTMLElement;
-      if (line) {
-        line.classList.remove("bg-red-500");
-        line.classList.add("bg-neutral-600/40", "group-hover:bg-red-500/70");
-      }
-    }
+    setDraggingHandle(null);
+  }, [applyHandlePositions, applyPreview, setColSizes, setRowSizes]);
 
-    dragInfo.current = null;
-    setIsDragging(false);
-  }, []);
+  const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const info = dragInfo.current;
+    if (!info || e.pointerId !== info.pointerId) return;
+    finishDrag(e.clientX, e.clientY);
+  }, [finishDrag]);
 
-  // Setup global mouse events
-  useEffect(() => {
-    if (!isDragging) return;
+  const handlePointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const info = dragInfo.current;
+    if (!info || e.pointerId !== info.pointerId) return;
+    finishDrag();
+  }, [finishDrag]);
 
-    document.addEventListener("mousemove", handleMouseMove, { passive: true });
-    document.addEventListener("mouseup", handleMouseUp);
-
-    return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-      // Cancel any pending RAF on cleanup
-      if (rafId.current) {
-        cancelAnimationFrame(rafId.current);
-        rafId.current = null;
-      }
-    };
-  }, [isDragging, handleMouseMove, handleMouseUp]);
+  const handleLostPointerCapture = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const info = dragInfo.current;
+    if (!info || e.pointerId !== info.pointerId) return;
+    finishDrag();
+  }, [finishDrag]);
 
   const resetSizes = () => {
     if (layout === "stage") {
@@ -731,12 +806,17 @@ export default function Viewer() {
                 <div
                   key={`v-${i}`}
                   ref={el => { colHandleRefs.current[i] = el; }}
-                  className="absolute bottom-0 w-6 -ml-3 cursor-col-resize pointer-events-auto group z-30 transition-none"
+                  data-dragging={draggingHandle?.type === "col" && draggingHandle.index === i ? "true" : undefined}
+                  className="divider-handle absolute bottom-0 w-6 -ml-3 cursor-col-resize pointer-events-auto z-30 transition-none touch-none"
                   style={{ 
                     left: `${leftPercent}%`,
                     top: isStageMode ? `${firstRowHeightPercent}%` : '0%',
                   }}
-                  onMouseDown={(e) => handleResizeStart("col", i, e)}
+                  onPointerDown={(e) => handleResizeStart("col", i, e)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerCancel}
+                  onLostPointerCapture={handleLostPointerCapture}
                   onKeyDown={(e) => handleResizeKeyDown("col", i, e)}
                   tabIndex={0}
                   role="separator"
@@ -746,7 +826,12 @@ export default function Viewer() {
                   aria-valuemax={100}
                   title="Drag to resize. Use arrow keys to adjust."
                 >
-                  <div className="divider-line absolute inset-y-4 left-1/2 -translate-x-1/2 w-1.5 rounded-full bg-neutral-600/40 group-hover:bg-red-500/70 transition-colors" />
+                  <div aria-hidden="true" className="divider-rail divider-rail--vertical" />
+                  <div aria-hidden="true" className="divider-grip divider-grip--vertical">
+                    <span className="divider-grip-dot" />
+                    <span className="divider-grip-dot" />
+                    <span className="divider-grip-dot" />
+                  </div>
                 </div>
               );
             })}
@@ -763,9 +848,14 @@ export default function Viewer() {
                 <div
                   key={`h-${i}`}
                   ref={el => { rowHandleRefs.current[i] = el; }}
-                  className="absolute left-0 right-0 h-6 -mt-3 cursor-row-resize pointer-events-auto group z-30 transition-none"
+                  data-dragging={draggingHandle?.type === "row" && draggingHandle.index === i ? "true" : undefined}
+                  className="divider-handle absolute left-0 right-0 h-6 -mt-3 cursor-row-resize pointer-events-auto z-30 transition-none touch-none"
                   style={{ top: `${topPercent}%` }}
-                  onMouseDown={(e) => handleResizeStart("row", i, e)}
+                  onPointerDown={(e) => handleResizeStart("row", i, e)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerCancel}
+                  onLostPointerCapture={handleLostPointerCapture}
                   onKeyDown={(e) => handleResizeKeyDown("row", i, e)}
                   tabIndex={0}
                   role="separator"
@@ -775,7 +865,12 @@ export default function Viewer() {
                   aria-valuemax={100}
                   title="Drag to resize. Use arrow keys to adjust."
                 >
-                  <div className="divider-line absolute inset-x-4 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-neutral-600/40 group-hover:bg-red-500/70 transition-colors" />
+                  <div aria-hidden="true" className="divider-rail divider-rail--horizontal" />
+                  <div aria-hidden="true" className="divider-grip divider-grip--horizontal">
+                    <span className="divider-grip-dot" />
+                    <span className="divider-grip-dot" />
+                    <span className="divider-grip-dot" />
+                  </div>
                 </div>
               );
             })}
@@ -862,11 +957,23 @@ export default function Viewer() {
         </div>
       </div>
 
-      {/* Global cursor style during drag */}
+      {/* Pointer overlay keeps drag events off iframes even if pointer capture fails */}
       {isDragging && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-40 touch-none"
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onLostPointerCapture={handleLostPointerCapture}
+        />
+      )}
+
+      {/* Global cursor style during drag */}
+      {draggingHandle && (
         <style jsx global>{`
           body {
-            cursor: col-resize !important;
+            cursor: ${draggingHandle.type === "row" ? "row-resize" : "col-resize"} !important;
             user-select: none !important;
           }
         `}</style>

@@ -34,6 +34,9 @@ A live stream monitoring application that allows users to watch up to 12 live st
 - [x] **NEW**: Use URL-safe base64 encoding for shareable URLs to prevent corruption
 - [x] **NEW**: Made "→ Stage" button 25% more visible (62.5% opacity default)
 - [x] Added root AGENTS.md guidance for verified commands, app structure, and repository workflow
+- [x] Smooth resize preview: divider drags transform grid cells without resizing iframes until release
+- [x] Pointer Events support for mouse, pen, and touch on resize handles; final pointer position commits accurately
+- [x] Extracted pure resize geometry helpers to `src/lib/resize-utils.ts`
 
 ## Current Structure
 
@@ -145,3 +148,4 @@ The application is fully functional. Next steps depend on user requirements:
 | 2026-03-03 | Use URL-safe base64 encoding for shareable URLs to prevent corruption |
 | 2026-03-03 | Made "→ Stage" button 25% more visible (62.5% opacity default) |
 | 2026-12-15 | Added concise repository guidance and corrected the current share encoding description |
+| 2026-12-15 | Smooth multi-iframe resizing via transform preview; pointer/touch handles; pure resize geometry helpers |
